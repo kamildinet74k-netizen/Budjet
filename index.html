@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Budget</title>
+<style>
+:root{--bg:#f3f4f6;--panel:#fff;--line:#dfe2e6;--txt:#1f2328;--mute:#626a73;--in:#1d7a4c;--out:#b4432f;--accent:#2f353c;color-scheme:light}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh;padding:20px}
+[hidden]{display:none!important}
+h1,h2,.num{font-weight:600;font-variant-numeric:tabular-nums}
+h2{font-size:1.2rem;margin-bottom:14px}
+input,select,button{font:inherit;color:var(--txt);background:#fff;border:1px solid var(--line);border-radius:8px;padding:11px 13px;width:100%}
+button{cursor:pointer;width:auto;font-weight:600}
+button:hover{background:#eceef1}
+button.main{background:var(--accent);color:#fff;border-color:var(--accent)}
+button.main:hover{background:#474f58}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;min-width:0}
+#app{max-width:1100px;margin:auto;display:grid;gap:18px}
+header,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header h1{margin-right:auto;color:var(--accent)}
+header input{width:auto}
+.note{border-radius:14px;padding:28px;border:1px solid var(--line);background:#fff}
+.note>.num{font-size:clamp(2.4rem,8vw,4.6rem);line-height:1.15}
+.stats{display:flex;gap:34px;flex-wrap:wrap;margin-top:14px}
+.stats b{display:block;font-size:1.4rem}
+.in{color:var(--in)}.out{color:var(--out)}
+.grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+form.add{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.donut{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+.donut i{width:170px;height:170px;border-radius:50%;-webkit-mask:radial-gradient(transparent 52px,#000 53px);mask:radial-gradient(transparent 52px,#000 53px)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px}
+.bars{display:flex;gap:10px;align-items:flex-end;height:190px}
+.bars>div{flex:1;text-align:center;font-size:.8rem;color:var(--mute)}
+.bars span{display:flex;gap:4px;height:160px;align-items:flex-end;justify-content:center}
+.bars em{width:38%;border-radius:5px 5px 0 0;background:var(--in)}
+.bars em+em{background:var(--out)}
+.item{display:flex;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}
+.item div{flex:1;min-width:0;overflow-wrap:anywhere}
+small,.mute{color:var(--mute)}
+progress{width:100%;height:10px;margin:12px 0 6px;accent-color:var(--accent)}
+progress.over{accent-color:var(--out)}
+input[type=date],input[type=month]{cursor:pointer}
+</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <h1>Budget</h1>
+    <input type="month" id="month" aria-label="Mois affiché">
+  </header>
+  <section class="note">
+    <p>Solde du mois</p>
+    <p class="num" id="bal"></p>
+    <div class="stats">
+      <p>Revenus<b class="num in" id="inc"></b></p>
+      <p>Dépenses<b class="num out" id="exp"></b></p>
+      <p>Épargné<b class="num" id="rate"></b></p>
+      <p>Solde total<b class="num" id="total"></b></p>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>Ajouter une opération</h2>
+    <form class="add" id="add">
+      <select id="type" aria-label="Type"><option value="out">Dépense</option><option value="in">Revenu</option></select>
+      <input id="amount" type="number" step="0.01" min="0.01" placeholder="Montant (€)" required>
+      <select id="cat" aria-label="Catégorie"></select>
+      <input id="date" type="date" aria-label="Date" required>
+      <input id="label" placeholder="Description" maxlength="60">
+      <button class="main" id="ok">Ajouter</button>
+      <button type="button" id="cancel" hidden>Annuler</button>
+    </form>
+  </section>
+  <section class="panel">
+    <h2>Budget mensuel de dépenses</h2>
+    <input id="cap" type="number" min="0" step="1" placeholder="Plafond (€), par exemple 800" aria-label="Plafond mensuel">
+    <progress id="gauge" max="100" value="0"></progress>
+    <p id="left" class="mute"></p>
+  </section>
+  <div class="grid">
+    <section class="panel"><h2>Dépenses par catégorie</h2><div id="donut" class="donut"></div></section>
+    <section class="panel"><h2>Six derniers mois</h2><div id="bars" class="bars"></div><small><span class="in">■</span> revenus <span class="out">■</span> dépenses</small></section>
+  </div>
+  <section class="panel"><h2>Opérations du mois</h2><div id="list"></div></section>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const CATS={out:['Logement','Courses','Transport','Loisirs','Santé','Abonnements','Shopping','Autre'],in:['Salaire','Argent reçu','Cadeau','Vente','Autre']};
+const COLORS=['#2f353c','#4f6d8a','#7d9bb5','#5f8575','#a3b8a8','#8d7b96','#b59b7a','#c3c8ce'];
+const KEY='budget-data';
+let ops=[],editing=null,cap=0,now;
+try{cap=Number(localStorage.getItem('budget-cap'))||0}catch{}
+try{ops=JSON.parse(localStorage.getItem(KEY))||[]}catch{}
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(ops))}
+  catch{alert('Enregistrement impossible sur ce navigateur.')}
+}
+
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const eur=c=>(c/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
+const sum=(list,t)=>list.filter(o=>o.type===t).reduce((a,o)=>a+o.cents,0);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const cats=()=>$('cat').innerHTML=CATS[$('type').value].map(c=>`<option>${c}</option>`).join('');
+
+function render(){
+  const m=$('month').value, list=ops.filter(o=>o.date.startsWith(m)), i=sum(list,'in'), o=sum(list,'out');
+  $('bal').textContent=eur(i-o);$('inc').textContent=eur(i);$('exp').textContent=eur(o);
+  $('rate').textContent=i?Math.round((i-o)/i*100)+' %':'–';
+  $('total').textContent=eur(sum(ops,'in')-sum(ops,'out'));
+
+  const limit=Math.round(cap*100);
+  $('gauge').hidden=!limit;$('gauge').value=limit?Math.min(100,o/limit*100):0;
+  $('gauge').className=o>limit?'over':'';
+  $('left').textContent=!limit?'Indiquez un plafond pour suivre ce qu’il vous reste.':o>limit?'Plafond dépassé de '+eur(o-limit):'Il reste '+eur(limit-o);
+  $('left').className=limit&&o>limit?'out':'mute';
+
+  let start=0;
+  const parts=CATS.out.map((c,n)=>({c,col:COLORS[n],v:sum(list.filter(x=>x.cat===c),'out')})).filter(p=>p.v);
+  const stops=parts.map(p=>{const a=start;start+=p.v/o*100;return `${p.col} ${a}% ${start}%`});
+  $('donut').innerHTML=o?`<i style="background:conic-gradient(${stops})"></i><div>${parts.map(p=>`<p><span class="dot" style="background:${p.col}"></span>${p.c} : ${eur(p.v)}</p>`).join('')}</div>`:'<p class="mute">Ajoutez une dépense pour voir la répartition.</p>';
+
+  const [y,mo]=m.split('-').map(Number);
+  const months=[5,4,3,2,1,0].map(k=>{
+    const d=new Date(y,mo-1-k,1), id=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+    const l=ops.filter(x=>x.date.startsWith(id));
+    return{t:d.toLocaleDateString('fr-FR',{month:'short'}),i:sum(l,'in'),o:sum(l,'out')};
+  });
+  const max=Math.max(1,...months.flatMap(x=>[x.i,x.o]));
+  $('bars').innerHTML=months.map(x=>`<div><span><em style="height:${x.i/max*100}%" title="${eur(x.i)}"></em><em style="height:${x.o/max*100}%" title="${eur(x.o)}"></em></span>${x.t}</div>`).join('');
+
+  $('list').innerHTML=list.sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<div class="item"><div>${esc(x.label||x.cat)}<br><small>${esc(x.cat)}, ${x.date.split('-').reverse().join('/')}</small></div><b class="${x.type==='in'?'in':'out'}">${x.type==='in'?'+':'−'}${eur(x.cents)}</b><button data-edit="${esc(x.id)}" aria-label="Modifier">✎</button><button data-id="${esc(x.id)}" aria-label="Supprimer">✕</button></div>`).join('')||'<p class="mute">Aucune opération ce mois-ci.</p>';
+}
+
+$('type').onchange=cats;
+$('month').onchange=()=>{$('month').value||=today().slice(0,7);render()};
+function stopEdit(){
+  editing=null;$('ok').textContent='Ajouter';$('cancel').hidden=true;
+  $('amount').value=$('label').value='';
+}
+$('cancel').onclick=stopEdit;
+$('add').onsubmit=e=>{
+  e.preventDefault();
+  const op={id:editing||Date.now().toString(36)+Math.random().toString(36).slice(2),type:$('type').value,cents:Math.round($('amount').value*100),cat:$('cat').value,date:$('date').value,label:$('label').value.trim()};
+  ops=editing?ops.map(o=>o.id===editing?op:o):[...ops,op];
+  $('month').value=op.date.slice(0,7);
+  stopEdit();save();render();
+};
+$('list').onclick=e=>{
+  const {id,edit,sure}=e.target.dataset;
+  if(edit){
+    const o=ops.find(x=>x.id===edit);
+    editing=edit;$('type').value=o.type;cats();$('cat').value=o.cat;
+    $('amount').value=o.cents/100;$('date').value=o.date;$('label').value=o.label;
+    $('ok').textContent='Enregistrer';$('cancel').hidden=false;
+    $('add').scrollIntoView({block:'center'});$('amount').focus();
+    return;
+  }
+  if(!id)return;
+  if(!sure){e.target.dataset.sure=1;e.target.textContent='Confirmer';return}
+  ops=ops.filter(o=>o.id!==id);
+  if(editing===id)stopEdit();
+  save();render();
+};
+$('cap').value=cap||'';
+$('cap').oninput=()=>{
+  cap=Number($('cap').value)||0;
+  try{localStorage.setItem('budget-cap',cap)}catch{}
+  render();
+};
+// Passe au nouveau mois, même si la page est restée ouverte
+function newMonth(){
+  const m=today().slice(0,7);
+  if(m===now)return;
+  if($('month').value===now)$('month').value=m;
+  now=m;$('date').value=today();render();
+}
+// Un clic n'importe où dans le champ ouvre le calendrier
+['date','month'].forEach(id=>$(id).addEventListener('click',()=>{try{$(id).showPicker()}catch{}}));
+setInterval(newMonth,60000);
+document.addEventListener('visibilitychange',newMonth);
+
+$('date').value=today();$('month').value=today().slice(0,7);now=today().slice(0,7);cats();render();
+</script>
+</body>
+</html>
